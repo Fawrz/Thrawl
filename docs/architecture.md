@@ -81,7 +81,7 @@ The Rust daemon does not write Android properties itself — it calls scripts wi
 
 - **LMKD** (`scripts/lmkd.sh`, reads `data/config.effective`): sets `ro.lmk.use_psi` / `ro.lmk.use_minfree_levels` (`auto` resolves to PSI if PSI is available, minfree otherwise), plus `ro.lmk.kill_heaviest_task`, `ro.lmk.thrashing_limit`, `ro.lmk.thrashing_limit_decay`; then triggers `lmkd.reinit` via `resetprop lmkd.reinit`.
 - **UFFD GC** (`scripts/uffd.sh`): SDK ≥ 33 → v2 via `cmd device_config put runtime_native_boot enable_uffd_gc_2 true` and removes the v1 property; SDK 31–32 → v1 via `ro.dalvik.vm.enable_uffd_gc=true` and removes v2; other SDKs → unsupported. v1 and v2 are never active together.
-- **Logging** (`scripts/logging.sh`): persistent `logcat -v threadtime` to `/data/adb/thrawl/logs/logcat.log` with size-based rotation (default 1 MB, 3 copies).
+- **Logging** (`scripts/logging.sh`): persistent `logcat -v threadtime` to `/data/adb/thrawl/logs/logcat.log`, rotated natively by logcat itself (`-f` file, `-r` KB, `-n` count) using the `LOG_MAX_SIZE_KB` / `LOG_RETAIN_COUNT` limits from `config.effective` (defaults 1 MB, 3 copies).
 
 ## Signal protocol
 
