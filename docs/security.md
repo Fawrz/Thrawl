@@ -20,7 +20,7 @@ The `logging.sh` helper runs `logcat -v threadtime` with no tag filter, so the c
 
 ## Configuration reload
 
-A `SIGHUP` re-reads `config.conf` and rewrites `data/config.effective` before reapplying the helper scripts. The snapshot is written to a temporary file and renamed into place, but the old code path removes the target before renaming, so there is a small window where a helper script can find `config.effective` missing and skip applying its settings. This is a known limitation, not a security boundary — helpers simply log "no config.effective" and move on.
+A `SIGHUP` re-reads `config.conf` and rewrites `data/config.effective` before reapplying the helper scripts. The snapshot is written to a temporary file in the same directory and renamed into place, which atomically replaces the old file — helpers never observe a missing `config.effective`.
 
 ## Android 14+ is not a claimed target
 

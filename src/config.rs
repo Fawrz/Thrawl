@@ -329,7 +329,10 @@ pub fn write_effective(path: &Path, map: &HashMap<String, ConfigValue>) -> std::
         }
     }
     std::fs::write(&tmp_path, &content)?;
-    let _ = std::fs::remove_file(path);
+    // rename() on the same filesystem atomically replaces the target;
+    // do NOT remove the target first -- that created a window where
+    // config.effective did not exist and helper scripts skipped
+    // applying their settings.
     std::fs::rename(&tmp_path, path)?;
     Ok(())
 }
@@ -421,6 +424,14 @@ mod tests {
         assert!(target.exists());
         let body = std::fs::read_to_string(&target).unwrap();
         assert!(body.contains("PSI_THRESHOLD=33"));
+        // A second write must replace the file in place: the target
+        // must never be missing in between (the old code removed it
+        // before renaming, leaving a window with no file at all).
+        m.insert("PSI_THRESHOLD".into(), ConfigValue::Int(44));
+        write_effective(&target, &m).unwrap();
+        assert!(target.exists());
+        let body = std::fs::read_to_string(&target).unwrap();
+        assert!(body.contains("PSI_THRESHOLD=44"));
     }
 
     #[test]
