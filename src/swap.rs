@@ -1,5 +1,6 @@
 use std::fs;
 use std::io;
+use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -31,7 +32,32 @@ fn create_swap_file_unchecked(path: &Path, size_mb: u32) -> io::Result<()> {
         .write(true)
         .truncate(true)
         .open(path)?;
-    file.set_len((size_mb as u64) * 1024 * 1024)
+    allocate_swap_file(&file, (size_mb as u64) * 1024 * 1024)
+}
+
+/// Allocate `size_bytes` of real backing storage for a swap file.
+///
+/// `swapon` rejects files with holes (EINVAL on ext4/f2fs), so a swap
+/// file must never be created sparse with `set_len` (truncate) alone.
+/// `fallocate` allocates the blocks without writing them, so it is fast
+/// even for large files. Only filesystems that do not implement
+/// fallocate (EOPNOTSUPP/ENOSYS) fall back to `set_len`; on those the
+/// later `swapon` may still fail, but the old behaviour is preserved
+/// instead of breaking creation outright. Other errors (e.g. ENOSPC)
+/// are propagated.
+fn allocate_swap_file(file: &fs::File, size_bytes: u64) -> io::Result<()> {
+    if size_bytes == 0 {
+        return file.set_len(0);
+    }
+    let ret = unsafe { libc::fallocate(file.as_raw_fd(), 0, 0, size_bytes as libc::off_t) };
+    if ret == 0 {
+        return Ok(());
+    }
+    let err = io::Error::last_os_error();
+    match err.raw_os_error() {
+        Some(libc::EOPNOTSUPP) | Some(libc::ENOSYS) => file.set_len(size_bytes),
+        _ => Err(err),
+    }
 }
 
 pub fn mkswap(path: &Path) -> io::Result<()> {
@@ -262,6 +288,7 @@ Filename                                Type            Size            Used    
 
     #[test]
     fn create_swap_file_unchecked_creates_expected_size() {
+        use std::os::unix::fs::MetadataExt;
         let tmp = std::env::temp_dir().join("thrawl_create_swap_test");
         let _ = std::fs::remove_dir_all(&tmp);
         let _ = std::fs::create_dir_all(&tmp);
@@ -269,6 +296,13 @@ Filename                                Type            Size            Used    
         create_swap_file_unchecked(&p, 1).unwrap();
         let meta = std::fs::metadata(&p).unwrap();
         assert_eq!(meta.len(), 1024 * 1024);
+        // Regression test for the sparse-file bug: swapon rejects files
+        // with holes, so the file must actually own its blocks.
+        assert!(
+            meta.blocks() * 512 >= 1024 * 1024,
+            "swap file is sparse: {} blocks allocated for 1 MiB",
+            meta.blocks()
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
