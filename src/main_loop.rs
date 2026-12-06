@@ -13,6 +13,16 @@ fn daemon_shutdown_flag() -> bool {
     SHUTDOWN_FLAG.load(Ordering::SeqCst)
 }
 
+/// Report a failed helper instead of silently discarding it. Helper
+/// failures used to be invisible (`let _ = ...`), which made
+/// misconfiguration undiagnosable without a device in hand: the only
+/// trace was the absence of a log line from the script itself.
+fn log_helper_error(name: &str, result: std::io::Result<()>) {
+    if let Err(e) = result {
+        eprintln!("[thrawl] {} failed: {}", name, e);
+    }
+}
+
 fn write_backend_flags(flags_dir: &Path, psi_available: bool) -> std::io::Result<()> {
     std::fs::write(
         flags_dir.join("psi_available"),
@@ -242,7 +252,10 @@ fn resolve_config(
         }
     }
 
-    let _ = config::write_effective(effective_path, &current);
+    log_helper_error(
+        "write_effective",
+        config::write_effective(effective_path, &current),
+    );
     Ok(current)
 }
 
@@ -251,16 +264,16 @@ fn get_mtime(path: &Path) -> std::io::Result<std::time::SystemTime> {
 }
 
 fn apply_helpers(cfg: &HashMap<String, ConfigValue>, scripts_dir: &Path) {
-    let _ = thrawld::lmkd::apply(scripts_dir);
+    log_helper_error("lmkd apply", thrawld::lmkd::apply(scripts_dir));
 
     let uffd_on = cfg
         .get("UFFD_GC_ENABLE")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     if uffd_on {
-        let _ = thrawld::uffd::apply(scripts_dir);
+        log_helper_error("uffd apply", thrawld::uffd::apply(scripts_dir));
     } else {
-        let _ = thrawld::uffd::clear(scripts_dir);
+        log_helper_error("uffd clear", thrawld::uffd::clear(scripts_dir));
     }
 
     let log_on = cfg
@@ -268,9 +281,9 @@ fn apply_helpers(cfg: &HashMap<String, ConfigValue>, scripts_dir: &Path) {
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     if log_on {
-        let _ = thrawld::logging::start(scripts_dir);
+        log_helper_error("logging start", thrawld::logging::start(scripts_dir));
     } else {
-        let _ = thrawld::logging::stop(scripts_dir);
+        log_helper_error("logging stop", thrawld::logging::stop(scripts_dir));
     }
 }
 
@@ -279,25 +292,25 @@ fn apply_changed_subsystems(
     new_cfg: &HashMap<String, ConfigValue>,
     scripts_dir: &Path,
 ) {
-    let _ = thrawld::lmkd::apply(scripts_dir);
+    log_helper_error("lmkd apply", thrawld::lmkd::apply(scripts_dir));
 
     let uffd_on = new_cfg
         .get("UFFD_GC_ENABLE")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     if uffd_on {
-        let _ = thrawld::uffd::apply(scripts_dir);
+        log_helper_error("uffd apply", thrawld::uffd::apply(scripts_dir));
     } else {
-        let _ = thrawld::uffd::clear(scripts_dir);
+        log_helper_error("uffd clear", thrawld::uffd::clear(scripts_dir));
     }
 
     let log_old = old_cfg.get("LOGGING_ENABLE").and_then(|v| v.as_bool()).unwrap_or(false);
     let log_new = new_cfg.get("LOGGING_ENABLE").and_then(|v| v.as_bool()).unwrap_or(false);
     if log_new && !log_old {
-        let _ = thrawld::logging::start(scripts_dir);
+        log_helper_error("logging start", thrawld::logging::start(scripts_dir));
     } else if !log_new && log_old {
-        let _ = thrawld::logging::stop(scripts_dir);
+        log_helper_error("logging stop", thrawld::logging::stop(scripts_dir));
     } else if log_new {
-        let _ = thrawld::logging::restart(scripts_dir);
+        log_helper_error("logging restart", thrawld::logging::restart(scripts_dir));
     }
 }
