@@ -47,7 +47,10 @@ fn main() {
     let _ = flags::protect_from_oom();
     if let Err(e) = flags::check_and_write_pid(&moddir) {
         eprintln!("[thrawl] pid lock: {}", e);
-        std::process::exit(0);
+        // Non-zero: a caller (e.g. action.sh) must be able to tell that
+        // no new daemon started. Exiting 0 here used to make a failed
+        // restart look like a success.
+        std::process::exit(2);
     }
     let cfg_path = PathBuf::from("/data/adb/thrawl/config.conf");
     let effective_path = moddir.join("data/config.effective");
